@@ -20,6 +20,7 @@ const CATS_DEFAUT = [
   { id: 'orga', nom: 'Organisation', emoji: '🗂️', c: '#34d399' },
   { id: 'appr', nom: 'Apprentissage', emoji: '📚', c: '#a78bfa' },
   { id: 'sport', nom: 'Sport', emoji: '🏋️', c: '#22d3ee' },
+  { id: 'biz', nom: 'Idée de business', emoji: '💡', c: '#fbbf24' },
 ];
 const PALETTE = ['#f472b6', '#60a5fa', '#34d399', '#fbbf24', '#a78bfa', '#f87171', '#22d3ee', '#fb923c'];
 
@@ -36,9 +37,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-07.3';
+const VERSION = '2026-12-07.4';
 const DATE_VERSION = '7 déc.';
-const NOUVEAUTES = 'Catégories Apprentissage et Sport, section « Quand tu as un moment », alarme sans son.';
+const NOUVEAUTES = 'Nouvelle catégorie 💡 Idée de business.';
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -66,11 +67,16 @@ function charger() {
         if (!s.cats.some(c => c.id === 'sport')) s.cats.push({ id: 'sport', nom: 'Sport', emoji: '🏋️', c: '#22d3ee' });
         s.reglages.catSportV1 = true;
       }
+      // Catégorie « Idée de business » : même principe, ajoutée une seule fois
+      if (!s.reglages.catBizV1) {
+        if (!s.cats.some(c => c.id === 'biz')) s.cats.push({ id: 'biz', nom: 'Idée de business', emoji: '💡', c: '#fbbf24' });
+        s.reglages.catBizV1 = true;
+      }
       if (!s.reglages.sansSonV1) { s.reglages.son = false; s.reglages.sansSonV1 = true; }
       return s;
     }
   } catch (e) { /* données illisibles : on repart à zéro */ }
-  return { v: 1, taches: [], cats: CATS_DEFAUT.map(c => ({ ...c })), reglages: { prenom: '', badge: false, son: false, sansSonV1: true, catApprV1: true, catSportV1: true } };
+  return { v: 1, taches: [], cats: CATS_DEFAUT.map(c => ({ ...c })), reglages: { prenom: '', badge: false, son: false, sansSonV1: true, catApprV1: true, catSportV1: true, catBizV1: true } };
 }
 
 function sauver() {
