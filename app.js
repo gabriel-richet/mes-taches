@@ -35,7 +35,15 @@ const REPET = {
 
 /* ---------- Données ---------- */
 
+// À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
+const VERSION = '2026-12-07.3';
+const DATE_VERSION = '7 déc.';
+const NOUVEAUTES = 'Catégories Apprentissage et Sport, section « Quand tu as un moment », alarme sans son.';
+
+const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
+if (premiereOuverture) { etat.reglages.versionVue = VERSION; sauver(); }
+const majAAfficher = () => etat.reglages.versionVue !== VERSION;
 let vue = 'today';
 let filtreCat = 'all';
 let brouillon = null;      // tâche en cours d'édition
@@ -217,6 +225,7 @@ function vueAujourdhui() {
   const rien = !retard.length && !jour.length && !sansDate.length && !demain.length && !semaine.length;
 
   return `
+  ${majAAfficher() ? `<div class="maj"><span>✨ <b>Mise à jour faite.</b> ${NOUVEAUTES}</span><button data-action="maj-ok" aria-label="Fermer">✕</button></div>` : ''}
   <header class="entete">
     <div class="sur-titre">${JOURS[now.getDay()]} ${now.getDate()} ${MOIS[now.getMonth()].replace('.', '')}</div>
     <h1>${salutation()}</h1>
@@ -348,7 +357,7 @@ function vueReglages() {
     </ol>
   </div>
 
-  <p class="aide" style="text-align:center">Mes tâches · ${etat.taches.length} tâche${etat.taches.length > 1 ? 's' : ''} enregistrée${etat.taches.length > 1 ? 's' : ''}</p>`;
+  <p class="aide" style="text-align:center">Mes tâches · version du ${DATE_VERSION} · ${etat.taches.length} tâche${etat.taches.length > 1 ? 's' : ''} enregistrée${etat.taches.length > 1 ? 's' : ''}</p>`;
 }
 
 function rendre() {
@@ -890,6 +899,7 @@ document.getElementById('vue').addEventListener('click', e => {
     case 'cocher': cocher(tache.dataset.id, tache); break;
     case 'ouvrir': ouvrir(tache.dataset.id); break;
     case 'filtre': filtreCat = a.dataset.cat; rendre(); break;
+    case 'maj-ok': etat.reglages.versionVue = VERSION; sauver(); rendre(); break;
     case 'vider':
       if (confirm('Effacer définitivement toutes les tâches terminées ?')) {
         etat.taches = etat.taches.filter(t => !t.done); sauver(); rendre(); toast('Historique effacé');

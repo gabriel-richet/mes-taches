@@ -287,3 +287,13 @@ textarea.entree { min-height: 80px; resize: vertical; }
 .signal-actions .lien { color: rgba(255, 255, 255, 0.7); font-size: 15px; }
 .signal-son { margin-top: 16px; font-size: 12.5px; color: rgba(255, 255, 255, 0.45); }
 body.alarme-active { overflow: hidden; }
+
+/* ---------- Bandeau « mise à jour faite » ---------- */
+.maj {
+  display: flex; align-items: flex-start; gap: 10px; margin: 2px 0 14px; padding: 11px 12px 11px 14px;
+  background: color-mix(in srgb, var(--accent) 16%, var(--carte)); border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 16px; font-size: 14px; line-height: 1.35; color: var(--texte-2); animation: entree 0.3s ease both;
+}
+.maj span { flex: 1; }
+.maj b { color: var(--texte); }
+.maj button { color: var(--texte-3); font-size: 16px; width: 28px; height: 28px; margin: -4px -4px 0 0; flex: none; }
