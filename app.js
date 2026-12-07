@@ -18,6 +18,7 @@ const CATS_DEFAUT = [
   { id: 'perso', nom: 'Perso', emoji: '🏠', c: '#f472b6' },
   { id: 'pro', nom: 'Pro', emoji: '💼', c: '#60a5fa' },
   { id: 'orga', nom: 'Organisation', emoji: '🗂️', c: '#34d399' },
+  { id: 'appr', nom: 'Apprentissage', emoji: '📚', c: '#a78bfa' },
 ];
 const PALETTE = ['#f472b6', '#60a5fa', '#34d399', '#fbbf24', '#a78bfa', '#f87171', '#22d3ee', '#fb923c'];
 
@@ -46,11 +47,16 @@ function charger() {
       s.cats = s.cats && s.cats.length ? s.cats : CATS_DEFAUT.map(c => ({ ...c }));
       s.reglages = Object.assign({ prenom: '', badge: false, son: false }, s.reglages);
       // Choix de Gabriel : alerte visuelle uniquement, sans son (une seule fois pour les anciennes données)
+      // Catégorie « Apprentissage » ajoutée une seule fois (si tu la supprimes, elle ne revient pas)
+      if (!s.reglages.catApprV1) {
+        if (!s.cats.some(c => c.id === 'appr')) s.cats.push({ id: 'appr', nom: 'Apprentissage', emoji: '📚', c: '#a78bfa' });
+        s.reglages.catApprV1 = true;
+      }
       if (!s.reglages.sansSonV1) { s.reglages.son = false; s.reglages.sansSonV1 = true; }
       return s;
     }
   } catch (e) { /* données illisibles : on repart à zéro */ }
-  return { v: 1, taches: [], cats: CATS_DEFAUT.map(c => ({ ...c })), reglages: { prenom: '', badge: false, son: false, sansSonV1: true } };
+  return { v: 1, taches: [], cats: CATS_DEFAUT.map(c => ({ ...c })), reglages: { prenom: '', badge: false, son: false, sansSonV1: true, catApprV1: true } };
 }
 
 function sauver() {
@@ -196,6 +202,11 @@ function vueAujourdhui() {
   const demain = enCours().filter(t => t.due === ajJours(a, 1)).sort(trier);
   const semaine = enCours().filter(t => t.due && t.due > ajJours(a, 1) && t.due <= ajJours(a, 7)).sort(trier);
   const critiques = enCours().filter(t => t.urg === 1).length;
+  const tranquilles = enCours().filter(t => !t.due && t.urg === 4).sort((x, y) => x.cree - y.cree);
+  const jourN = Math.floor(versDate(a).getTime() / 864e5);
+  const moment = tranquilles.length > 3
+    ? [0, 1, 2].map(i => tranquilles[(jourN * 3 + i) % tranquilles.length])
+    : tranquilles;
 
   const rien = !retard.length && !jour.length && !sansDate.length && !demain.length && !semaine.length;
 
@@ -214,7 +225,8 @@ function vueAujourdhui() {
   ${section("Aujourd'hui", jour, '#fbbf24')}
   ${section('Urgent, sans date', sansDate, '#ff9f43')}
   ${section('Demain', demain, '#60a5fa')}
-  ${section('Cette semaine', semaine, '#a78bfa')}`;
+  ${section('Cette semaine', semaine, '#a78bfa')}
+  ${moment.length ? `<div class="section"><div class="section-titre" style="--c:#34d399"><span class="pastille"></span>Quand tu as un moment 🌱<span class="nb">${tranquilles.length}</span></div><div class="liste">${moment.map(t => htmlTache(t)).join('')}</div>${tranquilles.length > moment.length ? `<p class="aide" style="margin-left:4px">Sans pression : 3 idées qui changent chaque jour. Le reste est dans l'onglet Tâches.</p>` : ''}</div>` : ''}`;
 }
 
 function vueToutes() {
