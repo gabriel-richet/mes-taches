@@ -38,13 +38,50 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-07.5';
+const VERSION = '2026-12-07.6';
 const DATE_VERSION = '7 déc.';
-const NOUVEAUTES = 'Nouvelle catégorie 🎓 École / Cours.';
+const NOUVEAUTES = 'Les tâches sans heure sont maintenant étalées dans la journée (9h, 11h, 14h…).';
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
 if (premiereOuverture) { etat.reglages.versionVue = VERSION; sauver(); }
+
+/* ---------- Créneaux automatiques ---------- */
+// Une tâche avec une date mais sans heure reçoit un créneau dans la journée, pour que
+// plusieurs tâches du même jour ne sonnent pas toutes en même temps. Les plus urgentes
+// prennent les premiers créneaux. Le créneau est mémorisé (t.auto) pour ne pas bouger.
+const CRENEAUX = ['09:00', '11:00', '14:00', '17:00', '19:00', '10:00', '12:00', '15:00', '16:00', '18:00', '20:00'];
+const enMin = hm => { const [h, m] = hm.split(':').map(Number); return h * 60 + m; };
+const fmtHeure = hm => { const [h, m] = hm.split(':').map(Number); return m ? `${h}h${pad(m)}` : `${h}h`; };
+const deMin = n => `${pad(Math.floor(n / 60))}:${pad(n % 60)}`;
+
+function creneauLibre(due, urg, exclureId) {
+  const pris = new Set(etat.taches
+    .filter(t => !t.done && t.due === due && t.id !== exclureId)
+    .map(t => t.time || t.auto).filter(Boolean));
+  let choix = CRENEAUX;
+  const now = new Date();
+  if (due === versTexte(now)) {
+    const limite = now.getHours() * 60 + now.getMinutes() + 15;
+    choix = CRENEAUX.filter(h => enMin(h) >= limite).sort();
+    if (!choix.length) {
+      // Plus de créneau aujourd'hui : on prend les prochains quarts d'heure libres
+      let n = Math.ceil(limite / 15) * 15;
+      while (n < 1410 && pris.has(deMin(n))) n += 15;
+      return deMin(Math.min(1410, n));
+    }
+  }
+  return choix.find(h => !pris.has(h)) || choix[(pris.size) % choix.length];
+}
+
+// Donne un créneau à toutes les tâches qui en ont besoin. Renvoie true si quelque chose a changé.
+function assurerCreneaux() {
+  const besoin = etat.taches
+    .filter(t => !t.done && t.due && !t.time && t.urg <= 3 && !t.auto)
+    .sort((a, b) => a.urg - b.urg || a.cree - b.cree);
+  for (const t of besoin) t.auto = creneauLibre(t.due, t.urg, t.id);
+  return besoin.length > 0;
+}
 const majAAfficher = () => etat.reglages.versionVue !== VERSION;
 let vue = 'today';
 let filtreCat = 'all';
@@ -124,6 +161,7 @@ function libelleDate(t) {
   else if (n < 7) txt = JOURS[versDate(t.due).getDay()].replace(/^./, c => c.toUpperCase());
   else { const d = versDate(t.due); txt = `${d.getDate()} ${MOIS[d.getMonth()]}`; }
   if (t.time) txt += ` · ${t.time.replace(':', 'h')}`;
+  else if (t.auto && t.urg <= 3 && !t.done) txt += ` · vers ${fmtHeure(t.auto)}`;
   return { txt, cls };
 }
 
@@ -338,6 +376,7 @@ function vueReglages() {
       <li>🟠 <b>Urgent</b> : 1 h avant, à l'heure, puis 15 min après</li>
       <li>🔵 <b>Normal</b> : une alerte</li>
     </ul>
+    <p style="margin-top:10px">Une tâche avec une date mais sans heure reçoit un créneau automatique (9h, 11h, 14h, 17h…), pour que tes tâches du même jour ne sonnent pas toutes en même temps.</p>
   </div>
 
   <div class="carte-reglage">
@@ -401,12 +440,13 @@ function cocher(id, el) {
       const suivante = prochaineDate(t);
       if (suivante) {
         etat.taches.push({
-          ...t, id: uid(), done: false, doneAt: null, cree: Date.now(), due: suivante, sonne: null,
+          ...t, id: uid(), done: false, doneAt: null, cree: Date.now(), due: suivante, sonne: null, auto: '',
           subs: (t.subs || []).map(s => ({ ...s, id: uid(), done: false })),
         });
         msg = `Terminée · prochaine : ${libelleDate({ due: suivante }).txt.toLowerCase()}`;
       }
     }
+    assurerCreneaux();
     sauver(); rendre();
     toast(msg, true);
   };
@@ -492,6 +532,7 @@ function rendreFeuille() {
         <button data-action="date-rapide" data-v="lun">Lundi prochain</button>
         ${b.due ? '<button data-action="date-rapide" data-v="aucune">Sans date</button>' : ''}
       </div>
+      ${indiceCreneau(b)}
     </div>
 
     <div class="bloc">
@@ -539,6 +580,13 @@ function rendreFeuille() {
   ajusterTitre();
 }
 
+function indiceCreneau(b) {
+  if (!b.due || b.time || b.urg > 3) return '';
+  const orig = b.id && etat.taches.find(x => x.id === b.id);
+  const hm = orig && orig.due === b.due && orig.auto ? orig.auto : creneauLibre(b.due, b.urg, b.id);
+  return `<p class="aide">Sans heure choisie : l'app te rappellera vers <b>${fmtHeure(hm)}</b> (étalé dans la journée).</p>`;
+}
+
 function ajusterTitre() {
   const ta = document.getElementById('champ-titre');
   if (!ta) return;
@@ -569,17 +617,21 @@ function enregistrer() {
   if (!b.title) { document.getElementById('champ-titre').focus(); toast('Donne un titre à la tâche'); return; }
   b.subs = b.subs.filter(s => s.t.trim());
   if (!b.due) b.time = '';
+  if (!b.due || b.time) b.auto = '';
   let tache;
   if (b.id) {
     const i = etat.taches.findIndex(x => x.id === b.id);
     const ancienne = etat.taches[i];
     // Nouvelle date ou heure : l'alarme pourra sonner à nouveau
     if (ancienne.due !== b.due || (ancienne.time || '') !== (b.time || '')) b.sonne = null;
+    if (ancienne.due !== b.due || (ancienne.urg > 3) !== (b.urg > 3)) b.auto = '';
+    else if (!b.time && ancienne.auto) b.auto = ancienne.auto;
     tache = etat.taches[i] = { ...ancienne, ...b };
   } else {
     tache = { ...b, id: uid(), done: false, doneAt: null, cree: Date.now(), sonne: null };
     etat.taches.push(tache);
   }
+  assurerCreneaux();
   sauver(); fermer(); rendre();
   // Tâche importante avec une date : on propose tout de suite le rappel iPhone
   if (tache.due && tache.urg <= 2) {
@@ -601,6 +653,8 @@ function dateRapide(v) {
 /* ---------- Rappel Calendrier (.ics) ---------- */
 
 function creerIcs(t) {
+  // Sans heure, on utilise le créneau automatique (tâches urgentes et normales seulement)
+  t = { ...t, time: t.time || (t.urg <= 3 ? (t.auto || creneauLibre(t.due, t.urg, t.id)) : '') };
   const echap = s => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
   const plier = l => { const cp = Array.from(l); const out = []; for (let i = 0; i < cp.length; i += 40) out.push((i ? ' ' : '') + cp.slice(i, i + 40).join('')); return out.join('\r\n'); };
   const d = t.due.replace(/-/g, '');
@@ -755,6 +809,7 @@ document.addEventListener('pointerdown', debloquerSon, { capture: true });
 function heureEcheance(t) {
   const d = versDate(t.due);
   if (t.time) { const [h, m] = t.time.split(':').map(Number); d.setHours(h, m, 0, 0); }
+  else if (t.auto) { const [h, m] = t.auto.split(':').map(Number); d.setHours(h, m, 0, 0); }
   else d.setHours(9, 0, 0, 0);
   return d.getTime();
 }
@@ -1021,6 +1076,7 @@ feuille.addEventListener('keydown', e => {
 
 /* ---------- Démarrage ---------- */
 
+if (assurerCreneaux()) sauver();
 rendre();
 majBadge();
 
