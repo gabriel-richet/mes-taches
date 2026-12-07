@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-07.6';
+const VERSION = '2026-12-07.7';
 const DATE_VERSION = '7 déc.';
-const NOUVEAUTES = 'Les tâches sans heure sont maintenant étalées dans la journée (9h, 11h, 14h…).';
+const NOUVEAUTES = "Tes tâches déjà dans l'app ont été étalées dans la journée (9h, 11h, 14h…). Bouton « Réétaler » dans les Réglages.";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -72,6 +72,22 @@ function creneauLibre(due, urg, exclureId) {
     }
   }
   return choix.find(h => !pris.has(h)) || choix[(pris.size) % choix.length];
+}
+
+// Refait le calendrier de toutes les tâches à date sans heure. Renvoie le nombre de tâches déplacées.
+function reetaler() {
+  const concernees = etat.taches.filter(t => !t.done && t.due && !t.time && t.urg <= 3);
+  const avant = new Map(concernees.map(t => [t.id, t.auto || '']));
+  concernees.forEach(t => { t.auto = ''; });
+  assurerCreneaux();
+  let deplacees = 0;
+  for (const t of concernees) {
+    if (t.auto !== avant.get(t.id)) {
+      deplacees++;
+      if (t.sonne !== 'vu') t.sonne = null;   // l'alarme pourra sonner au nouvel horaire
+    }
+  }
+  return deplacees;
 }
 
 // Donne un créneau à toutes les tâches qui en ont besoin. Renvoie true si quelque chose a changé.
@@ -377,6 +393,8 @@ function vueReglages() {
       <li>🔵 <b>Normal</b> : une alerte</li>
     </ul>
     <p style="margin-top:10px">Une tâche avec une date mais sans heure reçoit un créneau automatique (9h, 11h, 14h, 17h…), pour que tes tâches du même jour ne sonnent pas toutes en même temps.</p>
+    <button class="bouton" data-action="reetaler">↻ Réétaler mes tâches sans heure</button>
+    <p class="aide">Refait la répartition des horaires de toutes tes tâches à date sans heure précise.</p>
   </div>
 
   <div class="carte-reglage">
@@ -995,6 +1013,7 @@ document.getElementById('vue').addEventListener('click', e => {
       break;
     }
     case 'tester-alarme': testerAlarme(); break;
+    case 'reetaler': { const n = reetaler(); sauver(); rendre(); toast(n ? `${n} tâche${n > 1 ? 's' : ''} étalée${n > 1 ? 's' : ''} dans la journée` : 'Déjà bien étalées, rien à changer'); break; }
     case 'exporter': exporter(); break;
     case 'importer': document.getElementById('fichier-import').click(); break;
   }
@@ -1077,6 +1096,7 @@ feuille.addEventListener('keydown', e => {
 /* ---------- Démarrage ---------- */
 
 if (assurerCreneaux()) sauver();
+if (!etat.reglages.etalerV1) { etat.reglages.etalerV1 = true; reetaler(); sauver(); }
 rendre();
 majBadge();
 
