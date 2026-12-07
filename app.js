@@ -44,11 +44,13 @@ function charger() {
     const s = JSON.parse(localStorage.getItem(CLE));
     if (s && Array.isArray(s.taches)) {
       s.cats = s.cats && s.cats.length ? s.cats : CATS_DEFAUT.map(c => ({ ...c }));
-      s.reglages = Object.assign({ prenom: '', badge: false, son: true }, s.reglages);
+      s.reglages = Object.assign({ prenom: '', badge: false, son: false }, s.reglages);
+      // Choix de Gabriel : alerte visuelle uniquement, sans son (une seule fois pour les anciennes données)
+      if (!s.reglages.sansSonV1) { s.reglages.son = false; s.reglages.sansSonV1 = true; }
       return s;
     }
   } catch (e) { /* données illisibles : on repart à zéro */ }
-  return { v: 1, taches: [], cats: CATS_DEFAUT.map(c => ({ ...c })), reglages: { prenom: '', badge: false, son: true } };
+  return { v: 1, taches: [], cats: CATS_DEFAUT.map(c => ({ ...c })), reglages: { prenom: '', badge: false, son: false, sansSonV1: true } };
 }
 
 function sauver() {
@@ -283,7 +285,7 @@ function vueReglages() {
 
   <div class="carte-reglage">
     <div class="interrupteur">
-      <div><h3>Alarme plein écran 🚨</h3><p style="margin:0">Quand une tâche arrive à l'heure et que l'app est ouverte : écran d'alerte + son (sirène pour les critiques).</p></div>
+      <div><h3>Son de l'alarme 🔊</h3><p style="margin:0">Quand une tâche arrive à l'heure et que l'app est ouverte : écran d'alerte bien visible. Active le son seulement si tu le souhaites.</p></div>
       <input type="checkbox" data-action="son" ${r.son ? 'checked' : ''}>
     </div>
     <button class="bouton" data-action="tester-alarme" style="margin-top:12px">▶︎ Tester l'alarme</button>
@@ -303,7 +305,7 @@ function vueReglages() {
     <h3>Pour ne JAMAIS rater une alerte</h3>
     <p>À régler une seule fois sur l'iPhone :</p>
     <ol class="etapes">
-      <li><b>Réglages → Notifications → Calendrier</b> : active les sons et mets le style des bannières sur <b>« Persistant »</b> (l'alerte reste affichée tant que tu ne la touches pas).</li>
+      <li><b>Réglages → Notifications → Calendrier</b> : mets le style des bannières sur <b>« Persistant »</b> (l'alerte reste affichée tant que tu ne la touches pas) et <b>désactive « Sons »</b> pour des alertes 100 % visuelles.</li>
       <li>Dans le même écran, active <b>« Notifications urgentes »</b> pour qu'elles passent même en mode Concentration.</li>
       <li>Si tu utilises un mode Concentration, ajoute <b>Calendrier</b> aux apps autorisées.</li>
     </ol>
@@ -757,7 +759,7 @@ function afficherAlarme(t, autres) {
         <button class="lien" data-alarme="vu">J'ai vu, arrête l'alarme</button>
         ${autres > 0 ? '<button class="lien" data-alarme="tout-vu">Tout marquer comme vu</button>' : ''}
       </div>
-      <div class="signal-son">🔊 Touche l'écran si tu n'entends rien</div>
+      ${etat.reglages.son ? `<div class="signal-son">🔊 Touche l'écran si tu n'entends rien</div>` : ''}
     </div>`;
   el.classList.add('ouvert');
   document.body.classList.add('alarme-active');
