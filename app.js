@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-08.1';
+const VERSION = '2026-12-08.2';
 const DATE_VERSION = '8 déc.';
-const NOUVEAUTES = "« Échéance » devient « Date limite » (quand ça doit être terminé), et tu peux ajouter un « Début » facultatif (quand tu comptes commencer).";
+const NOUVEAUTES = "« Échéance » devient « Date limite ». Nouveau « Début » : choisis un début et une répétition (ex. chaque semaine), les rappels se répètent jusqu'à la date limite, aussi dans le Calendrier.";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -181,6 +181,11 @@ function libelleDate(t) {
   return { txt, cls };
 }
 
+function libelleLimite(s) {
+  const d = versDate(s);
+  return `${d.getDate()} ${MOIS[d.getMonth()]}`;
+}
+
 function libelleDebut(s) {
   const n = ecart(s, auj());
   if (n === 1) return 'demain';
@@ -189,21 +194,36 @@ function libelleDebut(s) {
   return `le ${d.getDate()} ${MOIS[d.getMonth()]}`;
 }
 
+function pasRec(rec, s) {
+  switch (rec) {
+    case 'day': return ajJours(s, 1);
+    case 'weekday': { let x = ajJours(s, 1); while ([0, 6].includes(versDate(x).getDay())) x = ajJours(x, 1); return x; }
+    case 'week': return ajJours(s, 7);
+    case '2week': return ajJours(s, 14);
+    case 'month': return ajMois(s, 1);
+    case 'year': return ajMois(s, 12);
+    default: return null;
+  }
+}
+
 function prochaineDate(t) {
-  const base = t.due || auj();
-  const pas = s => {
-    switch (t.rec) {
-      case 'day': return ajJours(s, 1);
-      case 'weekday': { let x = ajJours(s, 1); while ([0, 6].includes(versDate(x).getDay())) x = ajJours(x, 1); return x; }
-      case 'week': return ajJours(s, 7);
-      case '2week': return ajJours(s, 14);
-      case 'month': return ajMois(s, 1);
-      case 'year': return ajMois(s, 12);
-      default: return null;
-    }
-  };
-  let x = pas(base);
-  while (x && x <= auj()) x = pas(x);
+  let x = pasRec(t.rec, t.due || auj());
+  while (x && x <= auj()) x = pasRec(t.rec, x);
+  // Série avec date limite : plus de rappel après la date limite
+  if (x && t.fin && x > t.fin) return null;
+  return x;
+}
+
+// Série = une répétition qui commence à une date de début et s'arrête à la date limite.
+// Pour une série, t.due est la date du prochain rappel, t.start le début et t.fin la date limite.
+const estSerie = t => !!(t.rec && t.start);
+const limiteDe = t => (t.fin !== undefined ? t.fin : t.due) || null;
+
+// Premier rappel d'une série à partir d'aujourd'hui (ou le début s'il est dans le futur)
+function premierRappel(start, rec, limite) {
+  let x = start;
+  while (x && x < auj()) x = pasRec(rec, x);
+  if (!x || (limite && x > limite)) return limite || start;
   return x;
 }
 
@@ -241,8 +261,9 @@ function htmlTache(t, opts = {}) {
       <div class="titre">${esc(t.title)}</div>
       <div class="meta">
         ${opts.sansCat ? '' : `<span class="pill" style="--c:${c.c}">${esc(c.emoji)} ${esc(c.nom)}</span>`}
-        ${t.start && t.start > auj() && !t.done ? `<span>Début ${libelleDebut(t.start)}</span>` : ''}
+        ${t.start && !estSerie(t) && t.start > auj() && !t.done ? `<span>Début ${libelleDebut(t.start)}</span>` : ''}
         ${d && !t.done ? `<span class="echeance ${d.cls}">${d.txt}</span>` : ''}
+        ${estSerie(t) && t.fin && !t.done ? `<span>jusqu'au ${libelleLimite(t.fin)}</span>` : ''}
         ${t.done && t.doneAt ? `<span>Fait ${libelleFait(t.doneAt)}</span>` : ''}
         ${t.rec ? `<span class="mini" title="${REPET[t.rec]}">${SVG_REPET}</span>` : ''}
         ${nbSous ? `<span class="mini">${SVG_LISTE}${faitSous}/${nbSous}</span>` : ''}
@@ -468,11 +489,10 @@ function cocher(id, el) {
       if (suivante) {
         etat.taches.push({
           ...t, id: uid(), done: false, doneAt: null, cree: Date.now(), due: suivante, sonne: null, auto: '',
-          start: t.start && t.due ? ajJours(t.start, ecart(suivante, t.due)) : null,
           subs: (t.subs || []).map(s => ({ ...s, id: uid(), done: false })),
         });
         msg = `Terminée · prochaine : ${libelleDate({ due: suivante }).txt.toLowerCase()}`;
-      }
+      } else if (t.fin) msg = 'Terminée · c\'était le dernier rappel';
     }
     assurerCreneaux();
     sauver(); rendre();
@@ -502,6 +522,8 @@ function ouvrir(id) {
   const t = id ? etat.taches.find(x => x.id === id) : null;
   brouillon = t ? JSON.parse(JSON.stringify(t)) : nouvelleTache();
   brouillon.subs = brouillon.subs || [];
+  // Dans l'éditeur, « Date limite » = la fin de la série (pour une série), sinon la date de la tâche
+  if (t) { brouillon.due = limiteDe(t); delete brouillon.fin; }
   rendreFeuille();
   document.getElementById('fond-feuille').classList.add('ouvert');
   document.getElementById('feuille').classList.add('ouvert');
@@ -518,6 +540,8 @@ function fermer() {
 function rendreFeuille() {
   const b = brouillon;
   const existe = !!b.id;
+  const serie = estSerie(b);
+  const aDate = !!(b.due || serie);
   const optionsAlarme = b.time
     ? [['m0', "À l'heure"], ['m10', '10 min avant'], ['m30', '30 min avant'], ['m60', '1 h avant'], ['j9', 'Le jour même à 9h'], ['v20', 'La veille à 20h']]
     : [['j9', 'Le jour même à 9h'], ['v20', 'La veille à 20h']];
@@ -548,18 +572,20 @@ function rendreFeuille() {
     </div>
 
     <div class="bloc">
-      <span class="etiquette">Début <small style="text-transform:none;letter-spacing:0;opacity:.7">(facultatif · quand tu comptes commencer)</small></span>
+      <span class="etiquette">Début <small style="text-transform:none;letter-spacing:0;opacity:.7">(facultatif · quand les rappels commencent)</small></span>
       <div class="ligne-champs">
         <input type="date" class="entree" id="champ-debut" value="${b.start || ''}">
         ${b.start ? '<button class="bouton" data-action="debut-aucun" style="max-width:130px">Sans début</button>' : ''}
       </div>
+      ${serie ? `<p class="aide">🔁 Rappels « ${REPET[b.rec].toLowerCase()} » à partir du ${libelleLimite(b.start)}${b.due ? `, jusqu'au ${libelleLimite(b.due)} (date limite)` : ', sans fin (ajoute une date limite pour les arrêter)'}.</p>`
+        : b.start ? '<p class="aide">Choisis une répétition (en dessous) pour que les rappels se répètent à partir du début jusqu\'à la date limite.</p>' : ''}
     </div>
 
     <div class="bloc">
-      <span class="etiquette">Date limite <small style="text-transform:none;letter-spacing:0;opacity:.7">(quand ça doit être terminé)</small></span>
+      <span class="etiquette">Date limite <small style="text-transform:none;letter-spacing:0;opacity:.7">(${serie ? 'les rappels s\'arrêtent ce jour-là' : 'quand ça doit être terminé'})</small></span>
       <div class="ligne-champs">
         <input type="date" class="entree" id="champ-date" value="${b.due || ''}">
-        <input type="time" class="entree" id="champ-heure" value="${b.time || ''}" style="max-width:130px" ${b.due ? '' : 'disabled'}>
+        <input type="time" class="entree" id="champ-heure" value="${b.time || ''}" style="max-width:130px" ${aDate ? '' : 'disabled'}>
       </div>
       <div class="raccourcis">
         <button data-action="date-rapide" data-v="0">Aujourd'hui</button>
@@ -602,12 +628,12 @@ function rendreFeuille() {
     <div class="bloc">
       <span class="etiquette">Rappel iPhone 🔔</span>
       <div class="ligne-champs">
-        <select class="entree" id="champ-alarme" ${b.due ? '' : 'disabled'}>
+        <select class="entree" id="champ-alarme" ${aDate ? '' : 'disabled'}>
           ${optionsAlarme.map(([k, v]) => `<option value="${k}" ${b.alarme === k ? 'selected' : ''}>${v}</option>`).join('')}
         </select>
       </div>
-      <button class="bouton" data-action="calendrier" style="margin-top:8px" ${b.due ? '' : 'disabled'}>📅 Ajouter un rappel au Calendrier</button>
-      <p class="aide">${b.due ? "Ouvre le Calendrier de l'iPhone avec l'alerte déjà réglée : touche « Ajouter »." : 'Choisis une date pour pouvoir créer un rappel.'}</p>
+      <button class="bouton" data-action="calendrier" style="margin-top:8px" ${aDate ? '' : 'disabled'}>📅 Ajouter un rappel au Calendrier</button>
+      <p class="aide">${aDate ?"Ouvre le Calendrier de l'iPhone avec l'alerte déjà réglée : touche « Ajouter »." : 'Choisis une date pour pouvoir créer un rappel.'}</p>
     </div>
 
     <button class="bouton principal" data-action="enregistrer">${existe ? 'Enregistrer' : 'Ajouter la tâche'}</button>
@@ -617,7 +643,7 @@ function rendreFeuille() {
 }
 
 function indiceCreneau(b) {
-  if (!b.due || b.time || b.urg > 3) return '';
+  if (!b.due || b.time || b.urg > 3 || estSerie(b)) return '';
   const orig = b.id && etat.taches.find(x => x.id === b.id);
   const hm = orig && orig.due === b.due && orig.auto ? orig.auto : creneauLibre(b.due, b.urg, b.id);
   return `<p class="aide">Sans heure choisie : l'app te rappellera vers <b>${fmtHeure(hm)}</b> (étalé dans la journée).</p>`;
@@ -652,14 +678,21 @@ function enregistrer() {
   b.title = b.title.trim();
   if (!b.title) { document.getElementById('champ-titre').focus(); toast('Donne un titre à la tâche'); return; }
   b.subs = b.subs.filter(s => s.t.trim());
-  if (!b.due) b.time = '';
   if (b.start && b.due && b.start > b.due) { toast('Le début doit être avant la date limite'); return; }
   if (!b.start) b.start = null;
+  const ancienne = b.id ? etat.taches.find(x => x.id === b.id) : null;
+  if (estSerie(b)) {
+    // Série : due = prochain rappel, fin = date limite. On garde le prochain rappel si rien n'a changé.
+    const limite = b.due || null;
+    const inchangee = ancienne && estSerie(ancienne) && ancienne.start === b.start && ancienne.rec === b.rec && (limiteDe(ancienne) || null) === limite;
+    b.due = inchangee ? ancienne.due : premierRappel(b.start, b.rec, limite);
+    b.fin = limite;
+  } else b.fin = undefined;
+  if (!b.due) b.time = '';
   if (!b.due || b.time) b.auto = '';
   let tache;
   if (b.id) {
     const i = etat.taches.findIndex(x => x.id === b.id);
-    const ancienne = etat.taches[i];
     // Nouvelle date ou heure : l'alarme pourra sonner à nouveau
     if (ancienne.due !== b.due || (ancienne.time || '') !== (b.time || '')) b.sonne = null;
     if (ancienne.due !== b.due || (ancienne.urg > 3) !== (b.urg > 3)) b.auto = '';
@@ -682,7 +715,7 @@ function enregistrer() {
 function dateRapide(v) {
   const a = auj();
   const jour = versDate(a).getDay();
-  if (v === 'aucune') { brouillon.due = null; brouillon.time = ''; }
+  if (v === 'aucune') { brouillon.due = null; if (!estSerie(brouillon)) brouillon.time = ''; }
   else if (v === 'we') brouillon.due = jour === 6 || jour === 0 ? a : ajJours(a, 6 - jour);
   else if (v === 'lun') brouillon.due = ajJours(a, ((8 - jour) % 7) || 7);
   else brouillon.due = ajJours(a, Number(v));
@@ -692,10 +725,14 @@ function dateRapide(v) {
 
 function creerIcs(t) {
   // Sans heure, on utilise le créneau automatique (tâches urgentes et normales seulement)
-  t = { ...t, time: t.time || (t.urg <= 3 ? (t.auto || creneauLibre(t.due, t.urg, t.id)) : '') };
+  t = { ...t, time: t.time || (t.urg <= 3 ? (t.auto || creneauLibre(estSerie(t) ? t.start : t.due, t.urg, t.id)) : '') };
   const echap = s => String(s).replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/,/g, '\\,').replace(/;/g, '\\;');
   const plier = l => { const cp = Array.from(l); const out = []; for (let i = 0; i < cp.length; i += 40) out.push((i ? ' ' : '') + cp.slice(i, i + 40).join('')); return out.join('\r\n'); };
-  const d = t.due.replace(/-/g, '');
+  // Série : le Calendrier commence au début et répète jusqu'à la date limite
+  const serie = estSerie(t);
+  const jour = serie ? t.start : t.due;
+  const limite = serie ? limiteDe(t) : null;
+  const d = jour.replace(/-/g, '');
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const c = cat(t.cat);
   const lignes = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//MesTaches//FR', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'BEGIN:VEVENT', `UID:${t.id || uid()}@mes-taches`, `DTSTAMP:${stamp}`];
@@ -705,7 +742,7 @@ function creerIcs(t) {
     minutes = h * 60 + m;
     lignes.push(`DTSTART:${d}T${pad(h)}${pad(m)}00`, 'DURATION:PT30M');
   } else {
-    lignes.push(`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${ajJours(t.due, 1).replace(/-/g, '')}`);
+    lignes.push(`DTSTART;VALUE=DATE:${d}`, `DTEND;VALUE=DATE:${ajJours(jour, 1).replace(/-/g, '')}`);
   }
   const prefixe = { 1: '🚨 CRITIQUE · ', 2: '🔥 URGENT · ', 3: '🔵 ', 4: '' }[t.urg] ?? '';
   lignes.push(`SUMMARY:${echap(prefixe + t.title)}`);
@@ -714,7 +751,10 @@ function creerIcs(t) {
   if (t.note) desc.push(t.note);
   lignes.push(`DESCRIPTION:${echap(desc.join('\n\n'))}`);
   const rr = { day: 'FREQ=DAILY', weekday: 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR', week: 'FREQ=WEEKLY', '2week': 'FREQ=WEEKLY;INTERVAL=2', month: 'FREQ=MONTHLY', year: 'FREQ=YEARLY' }[t.rec];
-  if (rr) lignes.push(`RRULE:${rr}`);
+  if (rr) {
+    const jusqua = limite ? `;UNTIL=${limite.replace(/-/g, '')}${t.time ? 'T235959' : ''}` : '';
+    lignes.push(`RRULE:${rr}${jusqua}`);
+  }
   // Alertes en cascade : plus c'est urgent, plus l'iPhone insiste
   for (const decal of alertesCascade(t, minutes)) {
     const declencheur = decal < 0 ? `-PT${-decal}M` : `PT${decal}M`;
@@ -727,7 +767,7 @@ function creerIcs(t) {
 function ajouterCalendrier() {
   lireChamps();
   const t = brouillon;
-  if (!t.due) return;
+  if (!t.due && !estSerie(t)) return;
   if (!t.title.trim()) { toast("Donne d'abord un titre"); return; }
   ouvrirIcs(t);
 }
@@ -1090,12 +1130,13 @@ feuille.addEventListener('input', e => { if (e.target.id === 'champ-titre') ajus
 feuille.addEventListener('change', e => {
   if (!brouillon) return;
   const t = e.target;
-  if (t.id === 'champ-date' || t.id === 'champ-heure' || t.id === 'champ-debut') {
+  if (['champ-date', 'champ-heure', 'champ-debut', 'champ-repet'].includes(t.id)) {
     lireChamps();
     const nv = document.getElementById('nouvelle-sous'); if (nv) nv.value = '';
-    if (t.id === 'champ-date') { brouillon.due = t.value || null; if (!t.value) brouillon.time = ''; }
+    if (t.id === 'champ-date') brouillon.due = t.value || null;
     else if (t.id === 'champ-debut') brouillon.start = t.value || null;
-    else brouillon.time = t.value;
+    else if (t.id === 'champ-heure') brouillon.time = t.value;
+    if (!brouillon.due && !estSerie(brouillon)) brouillon.time = '';
     const defil = feuille.scrollTop;
     rendreFeuille();
     feuille.scrollTop = defil;
