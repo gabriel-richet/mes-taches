@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-07.7';
-const DATE_VERSION = '7 déc.';
-const NOUVEAUTES = "Tes tâches déjà dans l'app ont été étalées dans la journée (9h, 11h, 14h…). Bouton « Réétaler » dans les Réglages.";
+const VERSION = '2026-12-08.1';
+const DATE_VERSION = '8 déc.';
+const NOUVEAUTES = "« Échéance » devient « Date limite » (quand ça doit être terminé), et tu peux ajouter un « Début » facultatif (quand tu comptes commencer).";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -181,6 +181,14 @@ function libelleDate(t) {
   return { txt, cls };
 }
 
+function libelleDebut(s) {
+  const n = ecart(s, auj());
+  if (n === 1) return 'demain';
+  if (n < 7) return JOURS[versDate(s).getDay()];
+  const d = versDate(s);
+  return `le ${d.getDate()} ${MOIS[d.getMonth()]}`;
+}
+
 function prochaineDate(t) {
   const base = t.due || auj();
   const pas = s => {
@@ -233,6 +241,7 @@ function htmlTache(t, opts = {}) {
       <div class="titre">${esc(t.title)}</div>
       <div class="meta">
         ${opts.sansCat ? '' : `<span class="pill" style="--c:${c.c}">${esc(c.emoji)} ${esc(c.nom)}</span>`}
+        ${t.start && t.start > auj() && !t.done ? `<span>Début ${libelleDebut(t.start)}</span>` : ''}
         ${d && !t.done ? `<span class="echeance ${d.cls}">${d.txt}</span>` : ''}
         ${t.done && t.doneAt ? `<span>Fait ${libelleFait(t.doneAt)}</span>` : ''}
         ${t.rec ? `<span class="mini" title="${REPET[t.rec]}">${SVG_REPET}</span>` : ''}
@@ -459,6 +468,7 @@ function cocher(id, el) {
       if (suivante) {
         etat.taches.push({
           ...t, id: uid(), done: false, doneAt: null, cree: Date.now(), due: suivante, sonne: null, auto: '',
+          start: t.start && t.due ? ajJours(t.start, ecart(suivante, t.due)) : null,
           subs: (t.subs || []).map(s => ({ ...s, id: uid(), done: false })),
         });
         msg = `Terminée · prochaine : ${libelleDate({ due: suivante }).txt.toLowerCase()}`;
@@ -484,7 +494,7 @@ function annuler() {
 function nouvelleTache() {
   return {
     id: null, title: '', cat: filtreCat !== 'all' && vue === 'all' ? filtreCat : etat.cats[0].id,
-    urg: 3, due: vue === 'today' ? auj() : null, time: '', rec: '', subs: [], note: '', alarme: 'm0',
+    urg: 3, start: null, due: vue === 'today' ? auj() : null, time: '', rec: '', subs: [], note: '', alarme: 'm0',
   };
 }
 
@@ -538,7 +548,15 @@ function rendreFeuille() {
     </div>
 
     <div class="bloc">
-      <span class="etiquette">Échéance</span>
+      <span class="etiquette">Début <small style="text-transform:none;letter-spacing:0;opacity:.7">(facultatif · quand tu comptes commencer)</small></span>
+      <div class="ligne-champs">
+        <input type="date" class="entree" id="champ-debut" value="${b.start || ''}">
+        ${b.start ? '<button class="bouton" data-action="debut-aucun" style="max-width:130px">Sans début</button>' : ''}
+      </div>
+    </div>
+
+    <div class="bloc">
+      <span class="etiquette">Date limite <small style="text-transform:none;letter-spacing:0;opacity:.7">(quand ça doit être terminé)</small></span>
       <div class="ligne-champs">
         <input type="date" class="entree" id="champ-date" value="${b.due || ''}">
         <input type="time" class="entree" id="champ-heure" value="${b.time || ''}" style="max-width:130px" ${b.due ? '' : 'disabled'}>
@@ -635,6 +653,8 @@ function enregistrer() {
   if (!b.title) { document.getElementById('champ-titre').focus(); toast('Donne un titre à la tâche'); return; }
   b.subs = b.subs.filter(s => s.t.trim());
   if (!b.due) b.time = '';
+  if (b.start && b.due && b.start > b.due) { toast('Le début doit être avant la date limite'); return; }
+  if (!b.start) b.start = null;
   if (!b.due || b.time) b.auto = '';
   let tache;
   if (b.id) {
@@ -1057,6 +1077,7 @@ feuille.addEventListener('click', e => {
   if (act === 'urg') brouillon.urg = Number(a.dataset.v);
   if (act === 'cat') brouillon.cat = a.dataset.v;
   if (act === 'date-rapide') dateRapide(a.dataset.v);
+  if (act === 'debut-aucun') brouillon.start = null;
   if (act === 'sous-cocher') { const s = brouillon.subs.find(x => x.id === a.closest('[data-sous]').dataset.sous); s.done = !s.done; }
   if (act === 'sous-suppr') brouillon.subs = brouillon.subs.filter(x => x.id !== a.closest('[data-sous]').dataset.sous);
   const defil = feuille.scrollTop;
@@ -1069,10 +1090,11 @@ feuille.addEventListener('input', e => { if (e.target.id === 'champ-titre') ajus
 feuille.addEventListener('change', e => {
   if (!brouillon) return;
   const t = e.target;
-  if (t.id === 'champ-date' || t.id === 'champ-heure') {
+  if (t.id === 'champ-date' || t.id === 'champ-heure' || t.id === 'champ-debut') {
     lireChamps();
     const nv = document.getElementById('nouvelle-sous'); if (nv) nv.value = '';
     if (t.id === 'champ-date') { brouillon.due = t.value || null; if (!t.value) brouillon.time = ''; }
+    else if (t.id === 'champ-debut') brouillon.start = t.value || null;
     else brouillon.time = t.value;
     const defil = feuille.scrollTop;
     rendreFeuille();
