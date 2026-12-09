@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-09.3';
+const VERSION = '2026-12-09.4';
 const DATE_VERSION = '9 déc.';
-const NOUVEAUTES = "Réglages → Sauvegarde : tu peux maintenant restaurer des tâches depuis un texte collé. Rappel : supprimer l'app de l'écran d'accueil efface tes tâches, exporte-les avant.";
+const NOUVEAUTES = "Sauvegarde automatique : tes tâches sont sauvegardées chiffrées à chaque modification. Note bien ton code de récupération (carte en haut de cet écran).";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -142,6 +142,7 @@ function sauver() {
   localStorage.setItem(CLE, JSON.stringify(etat));
   majBadge();
   if (typeof synchroPush === 'function') synchroPush();   // met à jour les notifications push (notifs.js)
+  if (typeof synchroSauvegarde === 'function') synchroSauvegarde();   // sauvegarde chiffrée automatique (sauvegarde.js)
 }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -322,6 +323,11 @@ function vueAujourdhui() {
   const rien = !retard.length && !jour.length && !sansDate.length && !demain.length && !semaine.length;
 
   return `
+  ${etat.reglages.codeSauv && !etat.reglages.codeNote ? `<div class="maj" style="flex-direction:column;align-items:stretch">
+    <span>🔐 <b>Sauvegarde automatique activée.</b> Note ce code (dans Notes, ou en capture d'écran) : sans lui, tes tâches sont perdues si tu supprimes l'app.</span>
+    <div class="code-sauv">${esc(etat.reglages.codeSauv)}</div>
+    <div class="deux"><button class="bouton" data-action="copier-code">Copier le code</button><button class="bouton principal" data-action="code-note">C'est noté</button></div>
+  </div>` : ''}
   ${majAAfficher() ? `<div class="maj"><span>✨ <b>Mise à jour faite.</b> ${NOUVEAUTES}</span><button data-action="maj-ok" aria-label="Fermer">✕</button></div>` : ''}
   <header class="entete">
     <div class="sur-titre">${JOURS[now.getDay()]} ${now.getDate()} ${MOIS[now.getMonth()].replace('.', '')}</div>
@@ -332,7 +338,7 @@ function vueAujourdhui() {
     <div class="stat" style="--c:#fbbf24"><b>${jour.length}</b><span>Aujourd'hui</span></div>
     <div class="stat" style="--c:#a78bfa"><b>${critiques}</b><span>Critiques</span></div>
   </div>
-  ${rien ? `<div class="vide"><div class="emoji">✨</div><b>Rien d'urgent à l'horizon</b>Ajoute une tâche avec le bouton +</div>` : ''}
+  ${rien ? `<div class="vide"><div class="emoji">✨</div><b>Rien d'urgent à l'horizon</b>Ajoute une tâche avec le bouton +${etat.taches.length ? '' : `<br><button class="bouton" data-action="vers-restauration" style="margin-top:12px">↩︎ J'ai déjà utilisé l'app : restaurer ma sauvegarde</button>`}</div>` : ''}
   ${section('En retard', retard, '#ff5c6c')}
   ${section("Aujourd'hui", jour, '#fbbf24')}
   ${section('Urgent, sans date', sansDate, '#ff9f43')}
@@ -448,8 +454,24 @@ function vueReglages() {
   </div>
 
   <div class="carte-reglage">
-    <h3>Sauvegarde</h3>
-    <p><b>⚠️ Si tu supprimes l'app de l'écran d'accueil, toutes tes tâches sont effacées.</b> Elles sont stockées uniquement sur cet appareil : exporte-les avant, et de temps en temps.</p>
+    <h3>Sauvegarde automatique 🔐</h3>
+    <p>À chaque modification, tes tâches sont sauvegardées <b>chiffrées</b> : le serveur ne peut pas les lire, seul ton code les ouvre. Si tu supprimes l'app, tu les retrouves avec ce code.</p>
+    <div class="code-sauv">${esc(r.codeSauv || '…')}</div>
+    <div class="deux">
+      <button class="bouton" data-action="copier-code">Copier le code</button>
+      <button class="bouton" data-action="sauvegarder-maintenant">Sauvegarder maintenant</button>
+    </div>
+    <p class="aide">${texteDerniereSauvegarde()}${r.codeNote ? '' : ' <b>Pense à noter ton code.</b>'}</p>
+    <details style="margin-top:8px">
+      <summary class="aide" style="cursor:pointer">Restaurer depuis un code</summary>
+      <input class="entree" id="zone-code" placeholder="ABCD-EFGH-JKMN-PQRS-TVWX" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" style="margin-top:8px">
+      <button class="bouton" data-action="restaurer-code" style="margin-top:8px">↩︎ Retrouver mes tâches</button>
+    </details>
+  </div>
+
+  <div class="carte-reglage">
+    <h3>Sauvegarde manuelle</h3>
+    <p><b>⚠️ Si tu supprimes l'app de l'écran d'accueil, toutes les données de l'app sont effacées.</b> Garde aussi un export de temps en temps.</p>
     <div class="deux">
       <button class="bouton" data-action="exporter">⬇︎ Exporter</button>
       <button class="bouton" data-action="importer">⬆︎ Importer</button>
@@ -1113,6 +1135,15 @@ document.getElementById('vue').addEventListener('click', e => {
     case 'exporter': exporter(); break;
     case 'importer': document.getElementById('fichier-import').click(); break;
     case 'restaurer-texte': restaurerTexte(document.getElementById('zone-restaure').value); break;
+    case 'copier-code': copierCode(); break;
+    case 'code-note': etat.reglages.codeNote = true; sauver(); rendre(); toast('Parfait, garde-le précieusement'); break;
+    case 'sauvegarder-maintenant': sauvegarderMaintenant(); break;
+    case 'restaurer-code': restaurerDepuisCode(document.getElementById('zone-code').value); break;
+    case 'vers-restauration':
+      vue = 'settings'; rendre();
+      document.querySelector('#vue details')?.setAttribute('open', '');
+      document.getElementById('zone-code')?.scrollIntoView({ block: 'center' });
+      break;
   }
 });
 

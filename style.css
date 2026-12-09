@@ -296,4 +296,11 @@ body.alarme-active { overflow: hidden; }
 }
 .maj span { flex: 1; }
 .maj b { color: var(--texte); }
-.maj button { color: var(--texte-3); font-size: 16px; width: 28px; height: 28px; margin: -4px -4px 0 0; flex: none; }
+.maj > button { color: var(--texte-3); font-size: 16px; width: 28px; height: 28px; margin: -4px -4px 0 0; flex: none; }
+
+/* Code de récupération de la sauvegarde automatique */
+.code-sauv {
+  margin: 10px 0; padding: 12px 10px; text-align: center; border-radius: 12px; user-select: all; -webkit-user-select: all;
+  font: 700 19px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; color: var(--texte);
+  background: color-mix(in srgb, var(--accent) 14%, var(--carte)); border: 1px dashed color-mix(in srgb, var(--accent) 60%, transparent);
+}
