@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-09.1';
+const VERSION = '2026-12-09.2';
 const DATE_VERSION = '9 déc.';
-const NOUVEAUTES = "Nouvelles notifications : tes rappels arrivent sur l'iPhone à l'heure, même app fermée. À activer dans Réglages → « Notifications, même app fermée ».";
+const NOUVEAUTES = "Le logo du projecteur avec la liasse de billets est de retour. Pour le voir sur l'écran d'accueil, supprime l'ancienne icône et ajoute l'app à nouveau.";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
