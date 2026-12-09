@@ -1,7 +1,7 @@
 // Service worker : l'app marche hors connexion, et se met à jour toute seule.
-const CACHE = 'mes-taches-v13';
+const CACHE = 'mes-taches-v14';
 const FICHIERS = [
-  './', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
+  './', 'index.html', 'style.css', 'app.js', 'notifs.js', 'manifest.webmanifest',
   'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png',
 ];
 
@@ -15,6 +15,23 @@ self.addEventListener('activate', e => {
       .then(keys => Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k))))
       .then(() => self.clients.claim())
   );
+});
+
+// Notification push envoyée par le serveur à l'heure d'un rappel (app ouverte ou fermée)
+self.addEventListener('push', e => {
+  let d = {};
+  try { d = e.data.json(); } catch (err) { d = { t: 'Mes tâches', b: e.data ? e.data.text() : '' }; }
+  e.waitUntil(self.registration.showNotification(d.t || 'Mes tâches', {
+    body: d.b || '', tag: d.k || undefined, icon: 'icones/icone-192.png', badge: 'icones/icone-192.png',
+  }));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(liste => {
+    for (const c of liste) if ('focus' in c) return c.focus();
+    return self.clients.openWindow('./');
+  }));
 });
 
 // Réseau d'abord (pour avoir la dernière version), cache si pas de connexion.

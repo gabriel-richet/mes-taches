@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-08.2';
-const DATE_VERSION = '8 déc.';
-const NOUVEAUTES = "« Échéance » devient « Date limite ». Nouveau « Début » : choisis un début et une répétition (ex. chaque semaine), les rappels se répètent jusqu'à la date limite, aussi dans le Calendrier.";
+const VERSION = '2026-12-09.1';
+const DATE_VERSION = '9 déc.';
+const NOUVEAUTES = "Nouvelles notifications : tes rappels arrivent sur l'iPhone à l'heure, même app fermée. À activer dans Réglages → « Notifications, même app fermée ».";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -141,6 +141,7 @@ function charger() {
 function sauver() {
   localStorage.setItem(CLE, JSON.stringify(etat));
   majBadge();
+  if (typeof synchroPush === 'function') synchroPush();   // met à jour les notifications push (notifs.js)
 }
 
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -415,8 +416,17 @@ function vueReglages() {
   </div>
 
   <div class="carte-reglage">
-    <h3>Rappels iPhone, même app fermée 🔔</h3>
-    <p>Dans une tâche avec une date : « Ajouter un rappel au Calendrier ». Plus c'est urgent, plus l'iPhone relance :</p>
+    <div class="interrupteur">
+      <div><h3>Notifications, même app fermée 🔔</h3><p style="margin:0">Tes rappels arrivent sur l'iPhone à l'heure, sans ouvrir l'app et sans rien ajouter au Calendrier.</p></div>
+      <input type="checkbox" data-action="push" ${r.push ? 'checked' : ''} ${etatPush().dispo ? '' : 'disabled'}>
+    </div>
+    ${etatPush().texte ? `<p class="aide">${etatPush().texte}</p>` : ''}
+    ${r.push ? '<button class="bouton" data-action="tester-push" style="margin-top:8px">🔔 Envoyer une notification de test</button>' : ''}
+  </div>
+
+  <div class="carte-reglage">
+    <h3>Rappels dans le Calendrier 📅</h3>
+    <p>Autre solution, qui marche même sans connexion : dans une tâche avec une date, « Ajouter un rappel au Calendrier ». Plus c'est urgent, plus l'iPhone relance :</p>
     <ul class="etapes">
       <li>🔴 <b>Critique</b> : la veille au soir, 1 h avant, 15 min avant, à l'heure, puis 15 min après</li>
       <li>🟠 <b>Urgent</b> : 1 h avant, à l'heure, puis 15 min après</li>
@@ -1073,6 +1083,7 @@ document.getElementById('vue').addEventListener('click', e => {
       break;
     }
     case 'tester-alarme': testerAlarme(); break;
+    case 'tester-push': testerPush(); break;
     case 'reetaler': { const n = reetaler(); sauver(); rendre(); toast(n ? `${n} tâche${n > 1 ? 's' : ''} étalée${n > 1 ? 's' : ''} dans la journée` : 'Déjà bien étalées, rien à changer'); break; }
     case 'exporter': exporter(); break;
     case 'importer': document.getElementById('fichier-import').click(); break;
@@ -1083,6 +1094,7 @@ document.getElementById('vue').addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'fichier-import' && t.files[0]) { importer(t.files[0]); t.value = ''; }
   if (t.dataset.action === 'badge') basculerBadge(t.checked, t);
+  if (t.dataset.action === 'push') basculerPush(t.checked, t);
   if (t.dataset.action === 'son') { etat.reglages.son = t.checked; sauver(); toast(t.checked ? 'Son de l\'alarme activé' : 'Alarme silencieuse'); }
 });
 
