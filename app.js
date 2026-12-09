@@ -38,9 +38,9 @@ const REPET = {
 /* ---------- Données ---------- */
 
 // À chaque mise à jour publiée : changer VERSION et NOUVEAUTES. Une petite phrase s'affiche une fois dans l'app.
-const VERSION = '2026-12-09.2';
+const VERSION = '2026-12-09.3';
 const DATE_VERSION = '9 déc.';
-const NOUVEAUTES = "Le logo du projecteur avec la liasse de billets est de retour. Pour le voir sur l'écran d'accueil, supprime l'ancienne icône et ajoute l'app à nouveau.";
+const NOUVEAUTES = "Réglages → Sauvegarde : tu peux maintenant restaurer des tâches depuis un texte collé. Rappel : supprimer l'app de l'écran d'accueil efface tes tâches, exporte-les avant.";
 
 const premiereOuverture = !localStorage.getItem(CLE);
 let etat = charger();
@@ -449,12 +449,18 @@ function vueReglages() {
 
   <div class="carte-reglage">
     <h3>Sauvegarde</h3>
-    <p>Tes tâches sont stockées uniquement sur cet appareil. Fais une sauvegarde de temps en temps.</p>
+    <p><b>⚠️ Si tu supprimes l'app de l'écran d'accueil, toutes tes tâches sont effacées.</b> Elles sont stockées uniquement sur cet appareil : exporte-les avant, et de temps en temps.</p>
     <div class="deux">
       <button class="bouton" data-action="exporter">⬇︎ Exporter</button>
       <button class="bouton" data-action="importer">⬆︎ Importer</button>
     </div>
     <input type="file" id="fichier-import" accept="application/json,.json" hidden>
+    <details style="margin-top:12px">
+      <summary class="aide" style="cursor:pointer">Restaurer depuis un texte collé</summary>
+      <textarea class="entree" id="zone-restaure" rows="4" placeholder="Colle ici le texte de la sauvegarde…" style="margin-top:8px"></textarea>
+      <button class="bouton" data-action="restaurer-texte" style="margin-top:8px">↩︎ Ajouter ces tâches</button>
+      <p class="aide">Ajoute les tâches du texte collé, sans toucher à celles qui sont déjà là.</p>
+    </details>
   </div>
 
   <div class="carte-reglage">
@@ -843,6 +849,25 @@ function importer(fichier) {
   lecteur.readAsText(fichier);
 }
 
+// Ajoute les tâches d'un texte collé (sauvegarde JSON ou liste de tâches) sans toucher à celles déjà présentes
+function restaurerTexte(texte) {
+  try {
+    const s = JSON.parse(String(texte).trim());
+    const liste = Array.isArray(s) ? s : s.taches;
+    if (!Array.isArray(liste) || !liste.length) throw new Error();
+    const connues = new Set(etat.taches.map(t => t.id));
+    let n = 0;
+    for (const t of liste) {
+      if (!t || typeof t.title !== 'string' || !t.id || connues.has(t.id)) continue;
+      etat.taches.push({ subs: [], note: '', rec: '', time: '', alarme: 'm0', urg: 3, done: false, doneAt: null, sonne: null, auto: '', cree: Date.now(), ...t });
+      n++;
+    }
+    assurerCreneaux();
+    sauver(); rendre();
+    toast(n ? `${n} tâche${n > 1 ? 's' : ''} restaurée${n > 1 ? 's' : ''}` : 'Rien de nouveau : ces tâches sont déjà là');
+  } catch (e) { toast('Texte non reconnu : colle la sauvegarde en entier'); }
+}
+
 async function basculerBadge(coche, el) {
   if (coche && 'Notification' in window && Notification.permission !== 'granted') {
     const p = await Notification.requestPermission().catch(() => 'denied');
@@ -1087,6 +1112,7 @@ document.getElementById('vue').addEventListener('click', e => {
     case 'reetaler': { const n = reetaler(); sauver(); rendre(); toast(n ? `${n} tâche${n > 1 ? 's' : ''} étalée${n > 1 ? 's' : ''} dans la journée` : 'Déjà bien étalées, rien à changer'); break; }
     case 'exporter': exporter(); break;
     case 'importer': document.getElementById('fichier-import').click(); break;
+    case 'restaurer-texte': restaurerTexte(document.getElementById('zone-restaure').value); break;
   }
 });
 

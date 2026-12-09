@@ -1,5 +1,5 @@
 // Service worker : l'app marche hors connexion, et se met à jour toute seule.
-const CACHE = 'mes-taches-v15';
+const CACHE = 'mes-taches-v16';
 const FICHIERS = [
   './', 'index.html', 'style.css', 'app.js', 'notifs.js', 'manifest.webmanifest',
   'icones/icone-180.png', 'icones/icone-192.png', 'icones/icone-512.png',
